@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.3.0]
 
 ### Added
 
@@ -8,8 +8,14 @@
 
 ### Fixed
 
-- A Pi that ran an earlier 0.2.0 build refused the plugin's requests ("incompatible request declaration"): both request
-  types are version 2 now. Going back to a build with version 1 is refused by Pi for the same reason.
+- Known defect of 0.2.0: its two request types changed shape without a new version. On a Pi that had run a build of this
+  plugin older than the published 0.2.0, Pi refuses them ("incompatible request declaration"), so no approval and no
+  ticket request can be raised. Skip 0.2.0 there and install 0.3.0; both types are version 2 now. A Pi that started
+  with 0.2.0 updates normally.
+
+### Upgrading
+
+- Going back from 0.3.0 to an older build is refused by Pi for the same reason: requests stop working there.
 
 ## [0.2.0]
 

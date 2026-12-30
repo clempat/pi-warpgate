@@ -1,6 +1,6 @@
 {
 	"name": "patout-warpgate",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Agents ask for a Warpgate ticket in Pi (approved in Warpgate on your answer); Warpgate's pending session approvals and ticket requests show in Pi's Inbox too.",
 	"keywords": [
 		"pi-roam-plugin"
