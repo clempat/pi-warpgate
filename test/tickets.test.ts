@@ -8,6 +8,7 @@ import {
 	type IssueDeps,
 	isSessionDescription,
 	issueTickets,
+	listTargets,
 	parseDuration,
 	type ReleaseDeps,
 	releaseTickets,
@@ -157,6 +158,63 @@ it("asks Warpgate, approves, activates and writes the config; the answer never h
 	assert.match(written.get(`${FOLDER}/web-01.ssh_config`) ?? "", /User ticket-s3cret/);
 	assert.equal(written.get(`${FOLDER}/web-01.ticket_id`), "t1");
 	assert.ok(!JSON.stringify(result).includes("s3cret"), "the secret is not in the answer");
+});
+
+it("lists the targets a ticket can be asked for, by name and kind only", async () => {
+	const seen = warpgate((call) =>
+		call.method === "GET" && call.path === "/@warpgate/api/ticket-request-targets"
+			? {
+					status: 200,
+					body: [
+						{ id: "1", name: "web-01", kind: "Ssh", ticket_max_duration_seconds: 3600 },
+						{ id: "2", name: "db", kind: "Postgres" },
+						{ id: "3" },
+					],
+				}
+			: undefined,
+	);
+	assert.deepEqual(await listTargets(ticketApi(seen.fetch)), [
+		{ target: "web-01", kind: "Ssh" },
+		{ target: "db", kind: "Postgres" },
+	]);
+	assert.deepEqual(
+		seen.calls.map((call) => [call.method, call.token]),
+		[["GET", "user-token"]],
+	);
+	const refused = warpgate(() => ({ status: 403, body: "Self-service tickets are not enabled" }));
+	await assert.rejects(listTargets(ticketApi(refused.fetch)), {
+		message: "target list refused (HTTP 403: Self-service tickets are not enabled)",
+	});
+	const garbled = warpgate(() => ({ status: 200, body: { targets: [] } }));
+	await assert.rejects(listTargets(ticketApi(garbled.fetch)), /unreadable target list/);
+});
+
+it("says why Warpgate refused a target, never the token nor a body that is not a reason", async () => {
+	const bodies: Record<string, unknown> = {
+		typo: "Target not found",
+		echo: "bad token user-token\n  sent",
+		object: { secret: "s3cret" },
+		long: "x".repeat(5000),
+	};
+	const seen = warpgate((call) => ({
+		status: 400,
+		body: bodies[(call.body as { target_name: string }).target_name],
+	}));
+	const { value } = deps(ticketApi(seen.fetch), {}, new Map());
+	const { problems } = await issueTickets(value, {
+		targets: Object.keys(bodies),
+		durationSeconds: 60,
+		description: "[pi:x] y",
+	});
+	assert.deepEqual(
+		problems.map((problem) => problem.why),
+		[
+			"ticket request refused (HTTP 400: Target not found)",
+			"ticket request refused (HTTP 400: bad token [hidden] sent)",
+			"ticket request refused (HTTP 400)",
+			`ticket request refused (HTTP 400: ${"x".repeat(200)})`,
+		],
+	);
 });
 
 it("closes an auto-approved ticket and says why a target failed", async () => {

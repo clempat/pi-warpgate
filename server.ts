@@ -30,6 +30,7 @@ import {
 	AccountKind,
 	APPROVAL_LIFETIME_MS,
 	type ApprovalInputData,
+	type TargetsListedData,
 	type TicketsReleasedData,
 	type TicketsTakenData,
 	WarpgateApproval,
@@ -40,11 +41,13 @@ import {
 	durationWords,
 	isSessionDescription,
 	issueTickets,
+	listTargets,
 	REFUSED_REASON,
 	releaseTickets,
 	type SshSettings,
 	sessionKey,
 	type TicketApi,
+	TicketError,
 	ticketDescription,
 } from "./tickets.ts";
 
@@ -694,6 +697,15 @@ export default defineFacet((host, facet) => {
 				writeAccount({ ...readAccount(), username: "", token: "", status: "" });
 				lastNote = "";
 				return null;
+			},
+			/** The targets the requester user may ask a ticket for, as Warpgate lists them. */
+			listTargets: async (): Promise<TargetsListedData> => {
+				try {
+					return { targets: await listTargets(ticketApi(readAccount())) };
+				} catch (error) {
+					if (error instanceof TicketError) throw invalid("args", `Warpgate: ${error.message}.`);
+					throw error;
+				}
 			},
 			/** The person approved the ask: request, approve and activate the tickets in Warpgate, into the session's folder. */
 			takeTickets: async ({ targets, durationSeconds, reason }, ctx): Promise<TicketsTakenData> => {

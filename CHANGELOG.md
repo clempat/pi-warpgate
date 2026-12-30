@@ -1,3 +1,16 @@
+## [Unreleased]
+
+### Added
+
+- `list-targets`: agents read the names and kinds of the targets a ticket can be asked for
+  (`GET /@warpgate/api/ticket-request-targets`, as the requester user) instead of guessing them.
+- A ticket Warpgate refuses says why in `problems` ("HTTP 400: Target not found"), not only the status.
+
+### Fixed
+
+- A Pi that ran an earlier 0.2.0 build refused the plugin's requests ("incompatible request declaration"): both request
+  types are version 2 now. Going back to a build with version 1 is refused by Pi for the same reason.
+
 ## [0.2.0]
 
 ### Added

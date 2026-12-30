@@ -70,6 +70,9 @@ export const ApprovalInput = obj({
 	description: str({ max: 400 }),
 });
 
+// Two shapes of both requests' inputs ran as version 1 (the limits of `target`, the pattern of `targets`), and Pi refuses
+// a request type whose shape changed at the same version: version 2 is accepted after either.
+
 /** The approval input, as a value. */
 export type ApprovalInputData = Static<typeof ApprovalInput>;
 
@@ -88,9 +91,10 @@ export function describeApproval(input: ApprovalInputData): string {
  * answers: an answer approves once, a decline refuses. `notice: false`: no status entry and no card anywhere — the
  * Inbox is where it shows. */
 export const WarpgateApproval = warpgatePlugin.request("approval", {
-	version: 1,
+	version: 2,
 	input: ApprovalInput,
 	answer: obj({}),
+	migrate: { input: (old) => old as ApprovalInputData, answer: () => ({}) },
 	answeredBy: { atLeast: admin },
 	lasts: APPROVAL_LIFETIME_MS,
 	describe: describeApproval,
@@ -132,9 +136,10 @@ export function describeTicket(input: WarpgateTicketInput): string {
  * person at Admin answers it; an answer asks and approves the ticket in Warpgate, and issues it. `notice: false`: the
  * parked call wakes on the settlement (`RequestSettled`), no status entry and no turn of its own. */
 export const WarpgateTicket = warpgatePlugin.request("ticket", {
-	version: 1,
+	version: 2,
 	input: TicketInput,
 	answer: obj({}),
+	migrate: { input: (old) => old as WarpgateTicketInput, answer: () => ({}) },
 	answeredBy: { atLeast: admin },
 	lasts: TICKET_LIFETIME_MS,
 	raisedBy: "agents",
@@ -162,6 +167,12 @@ export const TicketsTaken = obj({
 
 /** What taking tickets answers, as a value. */
 export type TicketsTakenData = Static<typeof TicketsTaken>;
+
+/** What listing targets answers: the targets a ticket can be asked for, with Warpgate's kind ("Ssh", "Http", ...). */
+export const TargetsListed = obj({ targets: arr(obj({ target: str(), kind: str() })) });
+
+/** What listing targets answers, as a value. */
+export type TargetsListedData = Static<typeof TargetsListed>;
 
 /** What releasing tickets answers. */
 export const TicketsReleased = obj({
@@ -210,6 +221,8 @@ export const AccountKind = warpgatePlugin.thing("account", {
 		setCredentials: method(obj({ username: Username, password: Password })),
 		/** Forgets the saved sign-in. */
 		forget: method(),
+		/** Lists the targets the requester user may ask a ticket for; asks nothing of the person. */
+		listTargets: method(obj({}), TargetsListed),
 		/**
 		 * Requests, approves and activates a Warpgate ticket per target for the calling session and writes its ssh config;
 		 * answers the configs and the ssh commands, never a secret.
@@ -250,7 +263,7 @@ export const AccountKind = warpgatePlugin.thing("account", {
 		use: {
 			label: messages.message("tickUse"),
 			for: "agents",
-			gives: ["read", "takeTickets", "releaseTickets"],
+			gives: ["read", "listTargets", "takeTickets", "releaseTickets"],
 			atLeast: viewer,
 		},
 	},

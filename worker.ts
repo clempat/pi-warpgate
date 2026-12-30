@@ -1,8 +1,8 @@
 // The agents' tools for the Warpgate account (target §6): `request-ticket` asks the person, in this session's Inbox,
 // for a Warpgate ticket to the targets named and waits for their answer (the call parks on the request's settlement);
 // approved, the plugin asks Warpgate and approves it there, activates the ticket and writes its private ssh config.
-// `release-ticket` deletes the session's tickets and their configs. Nothing is held: each call opens the account with
-// Use. The Warpgate tokens never reach the agent: the server's methods read them.
+// `list-targets` lists the targets a ticket can be asked for; `release-ticket` deletes the session's tickets and their
+// configs. Nothing is held: each call opens the account with Use. The Warpgate tokens never reach the agent: the server's methods read them.
 
 import {
 	agentTool,
@@ -22,6 +22,7 @@ import {
 	DurationArg,
 	Reason,
 	TargetName,
+	TargetsListed,
 	TicketsReleased,
 	TicketsTaken,
 	type TicketsTakenData,
@@ -33,13 +34,13 @@ import { durationWords, MAX_DURATION_SECONDS, MIN_DURATION_SECONDS, parseDuratio
 export default defineFacet((_host, self) => {
 	thingTools(self, AccountKind, {
 		description:
-			"Warpgate access: ask the person for a ticket to a target (it is approved in Warpgate on their answer) and " +
-			"release it when done.",
+			"Warpgate access: list the targets, ask the person for a ticket to one (it is approved in Warpgate on their " +
+			"answer) and release it when done.",
 		instructions:
 			"A ticket reaches one Warpgate target over SSH: `ssh -F <config> warpgate-ticket-<target> <command>`, using " +
-			"the config `request-ticket` answers. You never approve a ticket: the person answers the ask in the Inbox " +
+			"the config `request-ticket` answers. Take target names from `list-targets`, never guess them. You never approve a ticket: the person answers the ask in the Inbox " +
 			"and the call waits for them. Release the tickets with `release-ticket` when the task no longer needs them.",
-		tools: () => [requestTicket(), releaseTicket()],
+		tools: () => [listTargets(), requestTicket(), releaseTicket()],
 	});
 });
 
@@ -81,6 +82,27 @@ async function take(
 	}, context);
 }
 
+/** `list-targets`: the targets a ticket can be asked for; reads only, nobody is asked. */
+function listTargets() {
+	return defineTool({
+		name: "list-targets",
+		description:
+			"Lists the Warpgate targets a ticket can be asked for, as `{ targets: [{ target, kind }] }`: `target` is the " +
+			"name `request-ticket` takes and `kind` is Warpgate's (`Ssh`, `Http`, `Postgres`, ...; the ssh config of a " +
+			"ticket serves `Ssh` ones). Reads only: nobody is asked and no ticket is made. A target missing here takes no " +
+			`ticket requests or is hidden from the requester user. (\`account\`: ${ACCOUNT_FROM}.)`,
+		parameters: obj({ account: AccountId }),
+		structuredOutputSchema: TargetsListed,
+		execute: async ({ account }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const use = await getThingWith(AccountKind, account, "use", ctx);
+					return use.listTargets({}, ctx);
+				}, context),
+			),
+	});
+}
+
 /** `request-ticket`: asks the person for a ticket to each target; approved, the tickets are issued and activated. */
 function requestTicket() {
 	return defineTool({
@@ -91,7 +113,7 @@ function requestTicket() {
 			"it, and a private ssh config is written for each target on This device; answers " +
 			"`{ tickets: [{ target, config, command }], problems: [{ target, why }] }`: `command` is the ssh prefix " +
 			"`ssh -F <config> warpgate-ticket-<target>` (append the remote command) and `problems` says per target " +
-			"what failed (nothing is asked of Warpgate when the person refuses or nobody answers in 60 minutes, which " +
+			"what failed, with Warpgate's reason (nothing is asked of Warpgate when the person refuses or nobody answers in 60 minutes, which " +
 			"is an error result). `duration` is seconds or a number with `s`, `m` or `h` (e.g. `30m`, `2h`), from 60 s " +
 			"to 2 h; `reason` is shown to the person and recorded in Warpgate. Release the tickets with " +
 			`\`release-ticket\` when the task ends. (\`account\`: ${ACCOUNT_FROM}.)`,

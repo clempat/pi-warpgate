@@ -47,7 +47,20 @@ function text(value: unknown): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
-type Answer = { readonly status: number; readonly data: Record<string, unknown> | undefined };
+type Answer = {
+	readonly status: number;
+	readonly data: Record<string, unknown> | undefined;
+	/** The answer's JSON when it is a list. */
+	readonly list: readonly unknown[] | undefined;
+	/** The status in words, with the reason Warpgate gave: "HTTP 400: Target not found". */
+	readonly said: string;
+};
+
+/** The status and Warpgate's reason: only a JSON string is one (never an object or a proxy's page), the token masked. */
+function saidOf(status: number, body: unknown, token: string): string {
+	const reason = text(body)?.replaceAll(token, "[hidden]").replace(/\s+/g, " ").trim().slice(0, 200) ?? "";
+	return `HTTP ${status}${reason === "" ? "" : `: ${reason}`}`;
+}
 
 async function call(api: TicketApi, method: string, path: string, body?: object): Promise<Answer> {
 	let response: Response;
@@ -67,13 +80,18 @@ async function call(api: TicketApi, method: string, path: string, body?: object)
 		throw new TicketError(`Warpgate unreachable (${method} ${path.split("?")[0]}): ${why}`);
 	}
 	const raw = await response.text().catch(() => "");
-	let data: Record<string, unknown> | undefined;
+	let parsed: unknown;
 	try {
-		data = record(raw === "" ? undefined : JSON.parse(raw));
+		parsed = raw === "" ? undefined : JSON.parse(raw);
 	} catch {
-		data = undefined;
+		parsed = undefined;
 	}
-	return { status: response.status, data };
+	return {
+		status: response.status,
+		data: record(parsed),
+		list: Array.isArray(parsed) ? parsed : undefined,
+		said: saidOf(response.status, parsed, api.token),
+	};
 }
 
 /** Parses a duration: seconds, or a number with `s`, `m` or `h` (`90m`, `2h`); undefined for bad text. */
@@ -166,18 +184,35 @@ export type TicketsReleased = {
 	readonly problems: readonly TicketProblem[];
 };
 
+/** A target the requester may ask a ticket for: its name and Warpgate's kind ("Ssh", "Http", "Postgres", ...). */
+export type RequestableTarget = { readonly target: string; readonly kind: string };
+
+/**
+ * The targets Warpgate lets the requester ask a ticket for. Not `/targets`: that one lists only the targets a role
+ * grants, which the requester should not have.
+ */
+export async function listTargets(api: TicketApi): Promise<RequestableTarget[]> {
+	const { status, list, said } = await call(api, "GET", "/@warpgate/api/ticket-request-targets");
+	if (status !== 200) throw new TicketError(`target list refused (${said})`, status);
+	if (list === undefined) throw new TicketError("Warpgate answered an unreadable target list");
+	return list.flatMap((entry) => {
+		const target = text(record(entry)?.name);
+		return target === undefined ? [] : [{ target, kind: text(record(entry)?.kind) ?? "" }];
+	});
+}
+
 type Created = { readonly id: string; readonly autoApproved: boolean; readonly ticketId: string | undefined };
 
 async function createTicketRequest(
 	api: TicketApi,
 	asked: { readonly target: string; readonly durationSeconds: number; readonly description: string },
 ): Promise<Created> {
-	const { status, data } = await call(api, "POST", "/@warpgate/api/ticket-requests", {
+	const { status, data, said } = await call(api, "POST", "/@warpgate/api/ticket-requests", {
 		target_name: asked.target,
 		duration_seconds: asked.durationSeconds,
 		description: asked.description,
 	});
-	if (status !== 201) throw new TicketError(`ticket request refused (HTTP ${status})`, status);
+	if (status !== 201) throw new TicketError(`ticket request refused (${said})`, status);
 	const request = record(data?.request);
 	const id = text(request?.id);
 	if (id === undefined) throw new TicketError("Warpgate answered an unreadable ticket request");
@@ -192,12 +227,12 @@ async function activateTicketRequest(
 	api: TicketApi,
 	requestId: string,
 ): Promise<{ readonly secret: string; readonly ticketId: string }> {
-	const { status, data } = await call(
+	const { status, data, said } = await call(
 		api,
 		"POST",
 		`/@warpgate/api/ticket-requests/${encodeURIComponent(requestId)}/activate`,
 	);
-	if (status !== 200) throw new TicketError(`ticket activation refused (HTTP ${status})`, status);
+	if (status !== 200) throw new TicketError(`ticket activation refused (${said})`, status);
 	const secret = text(data?.secret);
 	const ticketId = text(record(data?.request)?.ticket_id);
 	if (secret === undefined || ticketId === undefined) {
