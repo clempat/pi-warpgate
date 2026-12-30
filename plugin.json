@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "patout.warpgate",
+	"version": "0.2.0",
+	"title": "Warpgate",
+	"description": "Agents ask for a Warpgate ticket in Pi (approved in Warpgate on your answer); Warpgate's pending session approvals and ticket requests show in Pi's Inbox too."
+}
